@@ -849,3 +849,11 @@ a.district-standing .district-name { text-decoration: underline; text-underline-
 
 
 .team-head .school-mark { width: 60px; height: 60px; font-size: 20px; }
+
+.finals-board { border-top: 2px solid #111; }
+.finals-board .desk-game .team .district-standing,
+.finals-board .desk-game .team .name small { display: none; }
+.finals-board .desk-game .team .name { font-size: 19px; }
+.finals-board .desk-game .team .score { font-size: 22px; }
+.finals-board .desk-game .match-status { font-size: 14px; }
+.finals-board .desk-game.live { border-left: 4px solid var(--live); background: #fff5ee; }

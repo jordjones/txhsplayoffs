@@ -419,6 +419,16 @@ function renderRounds(b) {
       return competition.games.filter((g) => (g.round === round || playsToday(g)) && known(g)); // today's results stay once their round is complete
     });
   }
+  if (!b && activeRound === "Championship") {
+    $("#brackets").hidden = true;
+    $("#regions").hidden = true;
+    $("#round-title").textContent = "State championships";
+    const priority = (g) => g.live ? 0 : playsToday(g) ? 1 : g.final ? 3 : 2;
+    list.sort((a, b) => priority(a) - priority(b) ||
+      (a.kickoff || "").localeCompare(b.kickoff || "") * (priority(a) === 3 ? -1 : 1));
+    $("#games").innerHTML = `<div class="game-cards finals-board">${list.map((g) => gameCard(g, now)).join("")}</div>`;
+    return;
+  }
   const present = REGIONS.filter((r) => list.some((g) => g.region === r));
   $("#regions").hidden = !regional || !present.length;
   if (regional && present.length) {
