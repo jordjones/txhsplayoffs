@@ -64,7 +64,12 @@ function assemble(code) {
 }
 
 async function load() {
-  const [index, live] = await Promise.all([getJSON("index"), getJSON("live").catch(() => state.live || { games: {} })]);
+  const [index, live, marks] = await Promise.all([
+    getJSON("index"),
+    getJSON("live").catch(() => state.live || { games: {} }),
+    state.marks || fetch("vendor/marks/index.json").then((r) => r.json()).catch(() => null),
+  ]);
+  state.marks = marks;
   state.live = live;
   state.index = { brackets: index.competitions, updated: new Date(live.updated) > new Date(index.updated) ? live.updated : index.updated };
   await Promise.all([
@@ -182,14 +187,16 @@ function districtStanding(id) {
     : `<a class="district-standing" href="${href}" title="${esc(description)}" target="_blank" rel="noopener">${name}</a>`;
 }
 
-const logo = (id) => `https://image.maxpreps.io/school-mascot/${esc(id[0])}/${esc(id[1])}/${esc(id[2])}/${esc(id)}.gif?width=96&height=96&fit=bounds`;
 function schoolMark(team) {
-  const info = state.teams[team.id];
+  const image = state.marks?.[team.id]?.image;
   const words = team.name.trim().split(/\s+/);
   const initials = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
-  const src = team.mapLogo === undefined ? (info?.logo ? safeUrl(info.logo) : logo(team.id)) : team.mapLogo;
+  const src = image && `vendor/marks/${esc(image)}`;
   return `<span class="school-mark" aria-hidden="true"><span class="school-monogram">${esc(initials)}</span>
     ${src ? `<img src="${src}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.hidden=true">` : ""}</span>`;
+}
+function schoolName(team) {
+  return (state.marks?.[team.id]?.image ? schoolMark(team) + " " : "") + esc(team.name);
 }
 const winner = (g) => (g.final && g.teams[0].score !== g.teams[1].score ? (g.teams[0].score > g.teams[1].score ? 0 : 1) : -1);
 const known = (g) => g.teams.every((t) => t.id);
@@ -288,9 +295,9 @@ function forecastRoute(b, projected) {
     return slots.flatMap((t) => options(t, source));
   }
   function opponentText(slot, game) {
-    if (slot.id) return esc(slot.name);
-    const candidates = [...new Map(options(slot, game).map((t) => [t.id, t.name])).values()];
-    const listed = candidates.slice(0, 4).map(esc).join(" / ");
+    if (slot.id) return schoolName(slot);
+    const candidates = [...new Map(options(slot, game).map((t) => [t.id, t])).values()];
+    const listed = candidates.slice(0, 4).map(schoolName).join(" / ");
     const more = candidates.length > 4 ? ` +${candidates.length - 4} more` : "";
     return listed ? `${listed}${more}` : esc(slotName(slot));
   }
@@ -303,7 +310,7 @@ function forecastRoute(b, projected) {
     route.push(`<li><b>${esc(game.round)}</b> ${label}</li>`);
     if (game.final && game.teams[winner(game)]?.id !== team.id) break;
   }
-  return `<div class="forecast-route" aria-live="polite"><strong>Possible path for ${esc(team.name)}</strong>
+  return `<div class="forecast-route" aria-live="polite"><strong>Possible path for ${schoolName(team)}</strong>
     ${route.length ? `<ol>${route.join("")}</ol>` : "<span> Championship pick</span>"}</div>`;
 }
 
@@ -474,7 +481,7 @@ function renderTree(b, live) {
   $("#tree-note").innerHTML =
     `<strong>${esc(intro)}</strong><span>Tap ↗ to pick a possible winner.</span>` +
     (b.games.some((g) => bracketPicks.has(g.id)) ? '<button class="clear-forecast" type="button" data-clear-picks>Clear picks</button>' : "") +
-    (team ? `<span class="pathbar">${esc(team)}'s games are highlighted <button class="plain" type="button" data-clear-path="1">Clear</button></span>` : "") +
+    (team ? `<span class="pathbar">${schoolName({ id: state.path, name: team })}'s games are highlighted <button class="plain" type="button" data-clear-path="1">Clear</button></span>` : "") +
     forecastRoute(b, projected);
   const tree = $("#tree");
   tree.innerHTML = games.length ? grid(b, games, state.tab === "all", projected) : `<p class="empty">No games to show here.</p>`;
@@ -649,7 +656,7 @@ function teamPanel(id) {
           : "";
       return `<tr class="${s.playoff ? "playoff" : ""}">
         <td>${day(s.date)}</td>
-        <td>${s.site === "away" ? "at" : "vs"} ${esc(s.opponent || "To be decided")}
+        <td>${s.site === "away" ? "at" : "vs"} ${schoolName({ id: s.opponent_id, name: s.opponent || "To be decided" })}
           ${s.playoff ? "<small>Playoff game</small>" : ""}${s.stadium ? `<small>${esc(s.stadium)}</small>` : ""}
           ${bracketGame ? `<button class="plain" type="button" data-game="${esc(bracketGame.id)}" data-go="1" data-go-view="bracket">Show in bracket</button>` : ""}</td>
         <td class="res ${/^[WLT]/.test(s.result || "") ? s.result[0] : ""}">${res}</td></tr>`;
@@ -719,7 +726,7 @@ function search(q) {
   box.hidden = false;
   box.innerHTML = hits.length
     ? hits
-        .map(({ t, b, g }) => `<li><button type="button" data-game="${esc(g.id)}" data-go="1">${esc(t.name)}<small>${esc(b.teams[t.id]?.city || "")} · ${esc(b.label)} · ${esc(g.round)}</small></button></li>`)
+        .map(({ t, b, g }) => `<li><button type="button" data-game="${esc(g.id)}" data-go="1">${schoolName(t)}<small>${esc(b.teams[t.id]?.city || "")} · ${esc(b.label)} · ${esc(g.round)}</small></button></li>`)
         .join("")
     : "<li><button type='button' disabled>No playoff team matches that name</button></li>";
 }
@@ -828,6 +835,6 @@ async function refresh() {
     if (!$("#status").hidden) $("#status").textContent = "The brackets could not be loaded. Please try again in a few minutes.";
   }
 }
-window.Playoffs = { state, status, gameCard, open, teamPanel, pick, where, setMapCode, schoolMark, slotName, districtStanding };
+window.Playoffs = { state, status, gameCard, open, teamPanel, pick, where, setMapCode, schoolMark, schoolName, slotName, districtStanding };
 document.addEventListener("DOMContentLoaded", refresh, { once: true });
 setInterval(refresh, 60 * 1000);

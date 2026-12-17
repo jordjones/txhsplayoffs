@@ -10,7 +10,6 @@
   const defaultFilters = { mode: "games", scope: "all", when: "week", round: "", region: "", status: "all", "game-status": "all", selected: null };
   const ui = { ...defaultFilters };
   const markers = new Map();
-  let schools;
   let L, map, canvasR, pins, lines, freePopup;
   let shown = false, reconciling = false, loading = false, pending = null;
   let placed = [], scopeOptions = "", whenOptions = "", touched = false, fitting = false;
@@ -68,7 +67,6 @@
     const ready = Promise.all([
       new Promise((r) => (css.onload = css.onerror = r)),
       new Promise((r, j) => ((js.onload = r), (js.onerror = j))),
-      fetch("vendor/marks/index.json").then((r) => r.json()).then((data) => { schools = data; }).catch(() => {}),
     ]);
     ready
       .then(() => {
@@ -285,9 +283,7 @@
         const last = [...t.games].reverse().find((g) => g.final);
         const next = t.games.find((g) => !g.final);
         const lost = !!last && loser(last) === t.id;
-        const school = schools?.[t.id];
-        if (school?.image) t.mapLogo = "vendor/marks/" + esc(school.image);
-        else if (schools) t.mapLogo = null;
+        const school = P().state.marks?.[t.id];
         if (lost && school?.record) t.record = school.record;
         const champ = !!last && !lost && !!loser(last) && last.round === b.rounds.at(-1);
         const it = { key: "t:" + t.id, kind: "team", t, info, b, alive: !lost, champ, last, next, loose: info.loc === "town", lat: info.lat, lon: info.lon };
@@ -306,6 +302,15 @@
   const labelText = (it) => it.kind === "game"
     ? `${it.g.teams.map((s, i) => [slotName(s), scoreOf(it, i)].filter(Boolean).join(" ")).join(" · ")} | ${statusWord(it)}`
     : [it.t.name, it.t.record].filter(Boolean).join(" · ");
+
+  const matchup = (it) => it.g.teams.map((s, i) =>
+    [s.id ? P().schoolName(s) : esc(slotName(s)), esc(scoreOf(it, i))].filter(Boolean).join(" ")).join(" · ");
+
+  function markerLabel(w) {
+    if (!w.item) return esc(markerText(w));
+    if (w.item.kind === "team") return teamLabel(w.item);
+    return `${matchup(w.item)} | ${esc(statusWord(w.item))}`;
+  }
 
   const markerText = (w) => {
     if (w.item) return labelText(w.item);
@@ -453,7 +458,7 @@
       const fits = !occupied.some((p) => Math.abs(box.y - p.y) < 48 && box.left < p.right && p.left < box.right);
       const team = w.type === "dot";
       const above = point.y > map.getSize().y - 145;
-      const want = eligible && fits ? (team ? teamLabel(w.item) : esc(markerText(w))) : null;
+      const want = eligible && fits ? markerLabel(w) : null;
       if (want) occupied.push(box);
       if ((!team || above === w.above) && want === w.label && (!want || dir === w.labelDir)) continue;
       if (team) {
@@ -518,7 +523,7 @@
       L.polyline(path, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(lines);
       L.polyline(path, { color, weight: 4, dashArray: "10 10", interactive: false }).addTo(lines);
       L.circleMarker([t.lat, t.lon], { radius: 10, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 })
-        .bindTooltip(`${esc(s.name)}: ${esc(tripText(t, it))}`, { permanent: true, direction: "top", offset: [0, -10], className: "mk-label" })
+        .bindTooltip(`${P().schoolName(s)}: ${esc(tripText(t, it))}`, { permanent: true, direction: "top", offset: [0, -10], className: "mk-label" })
         .addTo(lines);
     }
   }
@@ -531,9 +536,8 @@
       .map((it) => {
         const text =
           it.kind === "game"
-            ? `${esc(it.g.teams.map((s, i) => `${slotName(s)}${scoreOf(it, i) === "" ? "" : " " + scoreOf(it, i)}`).join(" · "))}` +
-              `<small>${esc(ui.scope === "all" ? it.b.label + " · " : "")}${esc(statusWord(it))}</small>`
-            : `${esc(it.t.name)}<small>${esc(it.alive ? (it.champ ? "State champion" : "Still playing") : "Knocked out")}${esc(ui.scope === "all" ? " · " + it.b.label : "")}</small>`;
+            ? `${matchup(it)}<small>${esc(ui.scope === "all" ? it.b.label + " · " : "")}${esc(statusWord(it))}</small>`
+            : `${P().schoolName(it.t)}<small>${esc(it.alive ? (it.champ ? "State champion" : "Still playing") : "Knocked out")}${esc(ui.scope === "all" ? " · " + it.b.label : "")}</small>`;
         return `<li><button type="button" data-map-select="${esc(it.key)}"><i class="mk ${it.kind === "game" ? itemClass(it) : "dot " + itemClass(it) + (it.loose ? " town" : "")}"></i><span>${text}</span></button></li>`;
       })
       .join("");
@@ -590,7 +594,7 @@
     return `<p class="pop-crumb">${ui.scope === "all" ? esc(b.label) + " · " : ""}${esc(g.round)}</p>
       <p class="pop-where"><b>${esc(P().where(g))}</b>${loose ? "<small>Marker is at the town, not the stadium.</small>" : ""}</p>
       <p class="pop-status ${st}">${esc(statusWord(it))}</p>
-      <div class="pop-teams">${g.teams.map((s, i) => `<div class="${i === w ? "won" : ""}"><span>${esc(slotName(s))}</span><b>${esc(scoreOf(it, i))}</b>${P().districtStanding(s.id)}</div>`).join("")}</div>
+      <div class="pop-teams">${g.teams.map((s, i) => `<div class="${i === w ? "won" : ""}"><span>${s.id ? P().schoolName(s) : esc(slotName(s))}</span><b>${esc(scoreOf(it, i))}</b>${P().districtStanding(s.id)}</div>`).join("")}</div>
       ${trip.length ? `<p class="pop-travel">${trip.join("<br>")}</p>` : ""}
       <div class="pop-actions">
         <button class="btn" type="button" data-game="${esc(g.id)}">Full details</button>
@@ -680,8 +684,8 @@
     const rows = missing
       .map((it) =>
         it.kind === "game"
-          ? `<li><button class="plain" type="button" data-game="${esc(it.g.id)}">${esc(labelText(it))}<small>${ui.scope === "all" ? esc(it.b.label) + " · " : ""}${esc(it.g.round)} · ${esc(it.g.kickoff ? dayWord(it.g.kickoff.slice(0, 10)) : "day not posted")} · ${esc(it.g.site_note || P().where(it.g) || "Location not posted")}</small></button></li>`
-          : `<li><button class="plain" type="button" data-team="${esc(it.t.id)}">${esc(it.t.name)}<small>${esc(it.info.city || "Town not known")}${ui.scope === "all" ? " · " + esc(it.b.label) : ""}</small></button></li>`,
+          ? `<li><button class="plain" type="button" data-game="${esc(it.g.id)}">${matchup(it)} | ${esc(statusWord(it))}<small>${ui.scope === "all" ? esc(it.b.label) + " · " : ""}${esc(it.g.round)} · ${esc(it.g.kickoff ? dayWord(it.g.kickoff.slice(0, 10)) : "day not posted")} · ${esc(it.g.site_note || P().where(it.g) || "Location not posted")}</small></button></li>`
+          : `<li><button class="plain" type="button" data-team="${esc(it.t.id)}">${P().schoolName(it.t)}<small>${esc(it.info.city || "Town not known")}${ui.scope === "all" ? " · " + esc(it.b.label) : ""}</small></button></li>`,
       )
       .join("");
     const open = d.querySelector("details")?.open;

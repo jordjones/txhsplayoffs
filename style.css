@@ -558,6 +558,7 @@ main:has(#map-view:not([hidden])) .desk-nav .results {
 .school-mark {
   position: relative;
   display: inline-grid;
+  vertical-align: middle;
   flex: 0 0 auto;
   place-items: center;
   align-self: center;
