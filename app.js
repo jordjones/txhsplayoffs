@@ -56,7 +56,7 @@ function assemble(code) {
       url: s.team ? doc.teams[s.team]?.url ?? null : null,
     }));
     const live = row && !final ? { period: row.period, scores: teams.map((t) => row.scores?.[t.id] ?? null), at } : null;
-    return { ...g, teams, final, host: g.host ? doc.teams[g.host]?.name ?? null : null, live };
+    return { ...g, competitionLabel: doc.label, teams, final, host: g.host ? doc.teams[g.host]?.name ?? null : null, live };
   });
   // Keys stay in index order whatever order the files arrive in: the map lists brackets in this order.
   const data = { ...state.data, [code]: prepare({ code, label: doc.label, games, teams: state.teams }) };
@@ -223,6 +223,7 @@ function teamRow(t, won, score) {
 
 function gameCard(g, now = nowWall()) {
   const st = status(g);
+  const heading = g.round === "Championship" ? `Class ${g.competitionLabel} Championship` : g.round;
   const pastKickoff = st === "upcoming" && kickoffPassed(g, now);
   const sc = scores(g);
   const w = sc.every(Number.isFinite) ? winner(g) : -1;
@@ -241,7 +242,7 @@ function gameCard(g, now = nowWall()) {
       : '<span class="score-note">Score pending</span>'
     : "";
   return `<article class="game desk-game ${st}${state.hit === g.id ? " hit" : ""}" id="g-${esc(g.id)}">
-    <div class="head"><span>${esc(g.round)}${g.region ? ` · Region ${esc(g.region)}` : ""}</span>${badge(g, st, pastKickoff)}</div>
+    <div class="head"><span>${esc(heading)}${g.region ? ` · Region ${esc(g.region)}` : ""}</span>${badge(g, st, pastKickoff)}</div>
     <div class="matchup">${g.teams.map((t, i) => teamRow(t, i === w, sc[i])).join("")}</div>
     ${place ? `<div class="place"><span class="where">${esc(place)}</span></div>` : ""}
     ${nfhs || mp || note ? `<div class="provider-links">${nfhs}${mp}${note}</div>` : ""}
@@ -420,7 +421,6 @@ function renderRounds(b) {
     });
   }
   if (!b && activeRound === "Championship") {
-    $("#brackets").hidden = true;
     $("#regions").hidden = true;
     $("#round-title").textContent = "State championships";
     const priority = (g) => g.live ? 0 : playsToday(g) ? 1 : g.final ? 3 : 2;
