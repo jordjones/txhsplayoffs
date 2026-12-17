@@ -55,7 +55,7 @@
 /* Texas is nearly square, so keep the map nearly square: it then fills with Texas and little else. */
 .map-stage { position: relative; }
 .map-canvas {
-  aspect-ratio: 1.06 / 1; max-height: 80vh; max-width: min(100%, 84vh); margin-inline: auto;
+  aspect-ratio: 1.06 / 1; max-height: 80vh; width: 100%; margin-inline: auto;
   border: 2px solid var(--line, #c9d2da); border-radius: 12px;
   background: #dfe8ee; display: flex; align-items: center; justify-content: center; color: var(--muted, #4a5b6a);
 }
@@ -128,6 +128,23 @@
   padding: 3px 7px; box-shadow: none; white-space: nowrap;
 }
 #map-view .mk-label::before { display: none; }
+#map-view .school-label {
+  display: flex; align-items: center; gap: 6px; max-width: min(245px, 44vw);
+  font: 600 14px/1.25 system-ui, sans-serif; background: white;
+}
+.school-label .school-mark { width: 24px; height: 24px; }
+.school-label strong { overflow: hidden; text-overflow: ellipsis; }
+.school-label b { color: #15507b; font-variant-numeric: tabular-nums; }
+.school-game {
+  display: none; position: absolute; top: 100%; left: 0; width: min(240px, 45vw);
+  white-space: normal; padding: 8px 10px; background: #17344e; color: white;
+  border-radius: 5px; line-height: 1.4; box-shadow: 0 2px 5px #14202b30;
+}
+.leaflet-tooltip-left .school-game { left: auto; right: 0; }
+.school-label.above .school-game { top: auto; bottom: 100%; }
+.school-game small { display: block; color: #cde4f4; }
+.school-label:is(:hover, .show-game) { z-index: 1000; }
+.school-label:is(:hover, .show-game) .school-game { display: block; }
 
 #map-view .leaflet-popup-content-wrapper { border-radius: 12px; }
 #map-view .leaflet-popup-content { margin: 14px 16px 12px; font-size: 1rem; line-height: 1.4; }

@@ -10,6 +10,7 @@
   const defaultFilters = { mode: "games", scope: "all", when: "week", round: "", region: "", status: "all", "game-status": "all", selected: null };
   const ui = { ...defaultFilters };
   const markers = new Map();
+  let schools;
   let L, map, canvasR, pins, lines, freePopup;
   let shown = false, reconciling = false, loading = false, pending = null;
   let placed = [], scopeOptions = "", whenOptions = "", touched = false, fitting = false;
@@ -64,7 +65,11 @@
     css.href = "vendor/leaflet/leaflet.css";
     const js = document.createElement("script");
     js.src = "vendor/leaflet/leaflet.js";
-    const ready = Promise.all([new Promise((r) => (css.onload = css.onerror = r)), new Promise((r, j) => ((js.onload = r), (js.onerror = j)))]);
+    const ready = Promise.all([
+      new Promise((r) => (css.onload = css.onerror = r)),
+      new Promise((r, j) => ((js.onload = r), (js.onerror = j))),
+      fetch("vendor/marks/index.json").then((r) => r.json()).then((data) => { schools = data; }).catch(() => {}),
+    ]);
     ready
       .then(() => {
         L = window.L;
@@ -268,7 +273,7 @@
       for (const g of b.games)
         for (const s of g.teams) {
           if (!s.id) continue;
-          if (!seen.has(s.id)) seen.set(s.id, { id: s.id, name: s.name, record: s.record, games: [] });
+          if (!seen.has(s.id)) seen.set(s.id, { id: s.id, name: s.name, games: [] });
           seen.get(s.id).games.push(g);
         }
       for (const t of seen.values()) {
@@ -276,9 +281,14 @@
         const region = info.region || t.games.find((g) => g.region)?.region || null;
         if (ui.region && region !== ui.region) continue;
         t.games.sort((x, y) => b.rounds.indexOf(x.round) - b.rounds.indexOf(y.round));
+        t.record = t.games.at(-1).teams.find((s) => s.id === t.id).record;
         const last = [...t.games].reverse().find((g) => g.final);
         const next = t.games.find((g) => !g.final);
         const lost = !!last && loser(last) === t.id;
+        const school = schools?.[t.id];
+        if (school?.image) t.mapLogo = "vendor/marks/" + esc(school.image);
+        else if (schools) t.mapLogo = null;
+        if (lost && school?.record) t.record = school.record;
         const champ = !!last && !lost && !!loser(last) && last.round === b.rounds.at(-1);
         const it = { key: "t:" + t.id, kind: "team", t, info, b, alive: !lost, champ, last, next, loose: info.loc === "town", lat: info.lat, lon: info.lon };
         if (ui.status !== "all" && itemClass(it) !== ui.status) continue;
@@ -295,7 +305,7 @@
       : list.some((i) => i.champ) ? "champ" : list.some((i) => i.alive) ? "alive" : "out";
   const labelText = (it) => it.kind === "game"
     ? `${it.g.teams.map((s, i) => [slotName(s), scoreOf(it, i)].filter(Boolean).join(" ")).join(" · ")} | ${statusWord(it)}`
-    : [it.t.name, it.info.city, it.champ ? "Champion" : it.alive ? "Alive" : "Eliminated"].filter(Boolean).join(" · ");
+    : [it.t.name, it.t.record].filter(Boolean).join(" · ");
 
   const markerText = (w) => {
     if (w.item) return labelText(w.item);
@@ -385,6 +395,7 @@
       if (!m) {
         if (w.type === "dot") {
           m = L.circleMarker(w.latlng, { ...dotStyle(w.item, sel), renderer: canvasR, bubblingMouseEvents: false });
+          m.on("mouseover mouseout", (e) => m.getTooltip()?.getElement()?.classList.toggle("show-game", e.type === "mouseover"));
         } else {
           const title = markerText(w);
           m = L.marker(w.latlng, { icon: divIcon(w, sel), zIndexOffset: w.z, title });
@@ -397,7 +408,7 @@
         markers.set(k, m);
       } else {
         const prev = m._w;
-        m._w = { ...w, sel, label: prev.label };
+        m._w = { ...w, sel, label: prev.label, labelDir: prev.labelDir, above: prev.above };
         if (w.type === "dot") {
           if (w.cls !== prev.cls || sel !== prev.sel || w.item.loose !== prev.item.loose) m.setStyle(dotStyle(w.item, sel));
         } else {
@@ -426,27 +437,39 @@
     const occupied = [];
     const screenWidth = map.getSize().x;
     const zoomForLabels = placed.length <= 20 ? 6.5 : screenWidth < 500 ? 9 : 8;
-    const byPriority = [...markers.values()].sort((a, b) => Number(b._w.cls === "live") - Number(a._w.cls === "live"));
+    const priority = (m) => Number(["live", "alive", "champ"].includes(m._w.cls));
+    const byPriority = [...markers.values()].sort((a, b) => priority(b) - priority(a));
     for (const m of byPriority) {
       const w = m._w;
       const where = m.getLatLng();
       const point = map.latLngToContainerPoint(where);
       const dir = point.x > edge ? "left" : "right";
       const live = w.cls === "live";
-      const eligible = vb.contains(where) && (live || (w.item && zoom >= zoomForLabels));
+      const eligible = vb.contains(where) && (w.type === "dot" || live || (w.item && zoom >= zoomForLabels));
       const maxWidth = Math.min(screenWidth * 0.46, 245);
       const dx = (w.size ? w.size / 2 : dotRadius()) + 5;
       const box = { left: dir === "left" ? point.x - dx - maxWidth : point.x + dx,
         right: dir === "left" ? point.x - dx : point.x + dx + maxWidth, y: point.y };
       const fits = !occupied.some((p) => Math.abs(box.y - p.y) < 48 && box.left < p.right && p.left < box.right);
-      const want = eligible && fits ? markerText(w) : null;
+      const team = w.type === "dot";
+      const above = point.y > map.getSize().y - 145;
+      const want = eligible && fits ? (team ? teamLabel(w.item) : esc(markerText(w))) : null;
       if (want) occupied.push(box);
-      if (want === (w.label ?? null) && (!want || dir === w.labelDir)) continue;
-      if (!want) m.unbindTooltip();
-      else if (m.getTooltip() && dir === w.labelDir) m.setTooltipContent(esc(want));
+      if ((!team || above === w.above) && want === w.label && (!want || dir === w.labelDir)) continue;
+      if (team) {
+        w.above = above;
+        m.unbindTooltip();
+        m.bindTooltip(want || (() => teamLabel(m._w.item)), {
+          permanent: !!want, interactive: !!want, direction: want ? dir : "auto",
+          offset: [want ? (dir === "left" ? -dx : dx) : 0, 0],
+          className: "mk-label school-label" + (want ? "" : " show-game") + (above ? " above" : ""),
+        });
+        if (want) m.getTooltip().on("click", () => m.openPopup());
+      } else if (!want) m.unbindTooltip();
+      else if (m.getTooltip() && dir === w.labelDir) m.setTooltipContent(want);
       else {
         m.unbindTooltip();
-        m.bindTooltip(esc(want), { permanent: true, direction: dir, offset: [dir === "left" ? -dx : dx, 0], className: "mk-label" });
+        m.bindTooltip(want, { permanent: true, direction: dir, offset: [dir === "left" ? -dx : dx, 0], className: "mk-label" });
       }
       w.label = want;
       w.labelDir = want ? dir : null;
@@ -576,25 +599,35 @@
       </div>`;
   }
 
-  function teamPopup(it) {
-    const { t, info, b, alive, champ, last, next, loose } = it;
+  function teamGameLine({ t, last, next }) {
     const other = (g) => g.teams.find((s) => s.id !== t.id);
     const result = (g) => {
       const me = g.teams.find((s) => s.id === t.id), op = other(g);
       if (me.score == null || op.score == null) return "Final";
       return `${me.score > op.score ? "Won" : me.score < op.score ? "Lost" : "Tied"} ${me.score}-${op.score}`;
     };
-    const gameLine = next
+    return next
       ? `Next game: ${esc(when(next.kickoff))} · vs ${esc(slotName(other(next)))} · ${esc(P().where(next))}`
       : last
         ? `Last game: ${esc(result(last))} vs ${esc(slotName(other(last)))} (${esc(last.round)})`
         : "Next game not posted yet.";
+  }
+
+  function teamLabel(it) {
+    const { t, info } = it;
+    const city = info.city && info.city.toLowerCase() !== t.name.toLowerCase() ? info.city : "";
+    return P().schoolMark(t) + `<strong>${esc(t.name)}</strong><b>${esc(t.record)}</b>
+      <span class="school-game"><small>${esc([city, it.b.label].filter(Boolean).join(" · "))}</small>${teamGameLine(it)}</span>`;
+  }
+
+  function teamPopup(it) {
+    const { t, info, b, alive, champ, last, next, loose } = it;
     const game = next || last;
     const district = P().districtStanding(t.id);
-    return `<div class="pop-head" style="--school-ink:${teamColor(info)};border-color:var(--school-ink)">${P().schoolMark(t)}<div><b>${esc(t.name)} ${esc(info.mascot || "")}</b><span>${esc(info.city ? info.city + ", Texas" : "")}${t.record ? ` · ${esc(t.record)}` : ""}</span></div></div>
+    return `<div class="pop-head" style="--school-ink:${teamColor(info)};border-color:var(--school-ink)">${P().schoolMark(t)}<div><b>${esc(t.name)} ${esc(info.mascot || "")}</b><span>${esc([info.city !== t.name && info.city, t.record].filter(Boolean).join(" · "))}</span></div></div>
       <p class="pop-status ${alive ? "alive" : "out"}">${champ ? "State champion" : alive ? "Still playing" : `Knocked out in the ${esc(last.round)} round`} · ${esc(b.label)}</p>
       ${district ? `<p>${district}</p>` : ""}
-      <p>${gameLine}</p>
+      <p>${teamGameLine(it)}</p>
       ${loose ? `<p class="pop-note">Shown at the town centre.</p>` : ""}
       <div class="pop-actions">
         <button class="btn" type="button" data-team="${esc(t.id)}">Team details</button>

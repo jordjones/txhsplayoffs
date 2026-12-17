@@ -187,8 +187,9 @@ function schoolMark(team) {
   const info = state.teams[team.id];
   const words = team.name.trim().split(/\s+/);
   const initials = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+  const src = team.mapLogo === undefined ? (info?.logo ? safeUrl(info.logo) : logo(team.id)) : team.mapLogo;
   return `<span class="school-mark" aria-hidden="true"><span class="school-monogram">${esc(initials)}</span>
-    <img src="${info?.logo ? safeUrl(info.logo) : logo(team.id)}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.hidden=true"></span>`;
+    ${src ? `<img src="${src}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.hidden=true">` : ""}</span>`;
 }
 const winner = (g) => (g.final && g.teams[0].score !== g.teams[1].score ? (g.teams[0].score > g.teams[1].score ? 0 : 1) : -1);
 const known = (g) => g.teams.every((t) => t.id);
